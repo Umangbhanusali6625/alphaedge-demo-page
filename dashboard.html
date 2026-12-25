@@ -1173,8 +1173,18 @@
               ...Object.keys(brokerAdmins),
             ])).sort();
 
+            const filteredByBroker = {};
             let totalStudents = 0;
-            brokerIds.forEach((bId) => { totalStudents += (brokerData[bId] || []).length; });
+            brokerIds.forEach((bId) => {
+              const adminEmailsSet = new Set(
+                (brokerAdmins[bId] || []).map((a) => (a.email || a.id || "").toLowerCase().trim())
+              );
+              const list = (brokerData[bId] || []).filter(
+                (s) => !adminEmailsSet.has((s.email || s.id || "").toLowerCase().trim())
+              );
+              filteredByBroker[bId] = list;
+              totalStudents += list.length;
+            });
             brokerCountLabel.innerText = totalStudents;
 
             if (brokerIds.length === 0) {
@@ -1185,7 +1195,7 @@
             brokerList.innerHTML = brokerIds.map((bId) => {
               const safeBroker = escapeHtml(bId);
               const admins = brokerAdmins[bId] || [];
-              const students = brokerData[bId] || [];
+              const students = filteredByBroker[bId] || [];
               const adminHtml = admins.length
                 ? admins.map((a) => {
                     const active = a.active !== false;
