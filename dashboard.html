@@ -581,6 +581,15 @@
               <div class="empty-state">No approved students yet.</div>
             </div>
           </div>
+
+          <div id="broker-students-section" style="display: none;">
+            <div class="roster-sec-title" style="color: #38bdf8;">
+              🏢 Broker Students (<span id="broker-count-label">0</span>)
+            </div>
+            <div id="broker-students-list">
+              <div class="empty-state">No broker students yet.</div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -759,23 +768,70 @@
           console.error("Student auto-registration error:", err);
         }
 
-        // Realtime listener for Instant 1-Click Approval
+        // Helper to parse Firestore Timestamp / ISO string / Date to ms
+        function parseExpiryMs(val) {
+          if (!val) return null;
+          if (typeof val.toMillis === "function") return val.toMillis();
+          if (typeof val.seconds === "number") return val.seconds * 1000;
+          const t = Date.parse(val);
+          return isNaN(t) ? null : t;
+        }
+        let studentExpiryTimer = null;
+
+        // Realtime listener for Instant 1-Click Approval + Expiry Enforcement
         studentUnsub = userRef.onSnapshot((doc) => {
+          if (studentExpiryTimer) {
+            clearTimeout(studentExpiryTimer);
+            studentExpiryTimer = null;
+          }
           if (!doc.exists) {
             showView("pending");
             return;
           }
           const data = doc.data() || {};
           const status = data.status || "pending";
+          const expMs = parseExpiryMs(data.expiresAt);
+          const isExpired = expMs !== null && Date.now() > expMs;
+
+          if (isExpired && data.role !== "admin") {
+            const expStr = new Date(expMs).toLocaleDateString("en-IN", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            });
+            const rSub = rejectedGate ? rejectedGate.querySelector(".card-sub") : null;
+            if (rSub) {
+              rSub.textContent = `Your access/testing period expired on ${expStr}. Please contact the academy administration to renew access.`;
+            }
+            showView("rejected");
+            stopEnginePolling();
+            return;
+          }
 
           if (status === "approved" || data.role === "admin") {
             if (data.role === "admin") {
               isAdmin = true;
               adminMgrBtn.style.display = "inline-flex";
               initAdminManager();
+            } else if (expMs !== null) {
+              const msLeft = expMs - Date.now();
+              if (msLeft > 0 && msLeft < 2147483647) {
+                studentExpiryTimer = setTimeout(() => {
+                  const rSub = rejectedGate ? rejectedGate.querySelector(".card-sub") : null;
+                  if (rSub) {
+                    rSub.textContent = "Your access/testing period has expired. Please contact the academy administration to renew access.";
+                  }
+                  showView("rejected");
+                  stopEnginePolling();
+                }, msLeft);
+              }
             }
             unlockDashboard();
           } else if (status === "rejected") {
+            const rSub = rejectedGate ? rejectedGate.querySelector(".card-sub") : null;
+            if (rSub) {
+              rSub.textContent = "Your account is currently inactive on the AlphaEdge Pro institutional roster. Please contact the academy administration to renew access.";
+            }
             showView("rejected");
             stopEnginePolling();
           } else {
@@ -950,23 +1006,35 @@
       // When Admin uploads a CSV/XLSX inside the iframe, save to Firestore so ALL normal students receive it
       window.addEventListener("message", async (event) => {
         if (event.data && event.data.type === "ALPHAEDGE_ADMIN_UOP_SAVED") {
-          const rows = event.data.rows;
-          if (isAdmin && Array.isArray(rows) && rows.length > 0) {
+          const rawRows = event.data.rows;
+          if (isAdmin && Array.isArray(rawRows) && rawRows.length > 0) {
             try {
+              // Keep only valid U > 0 rows and drop empty extraTargets to stay well under Firestore 1 MB limit
+              const compactRows = rawRows
+                .filter((r) => r && Number(r.U) > 0)
+                .map((r) => {
+                  const copy = Object.assign({}, r);
+                  delete copy.extraTargets;
+                  delete copy.expiry_raw;
+                  delete copy.normExpiry;
+                  return copy;
+                });
               await db
                 .collection("system_config")
                 .doc("latest_uop")
                 .set({
-                  rows: rows,
+                  rows: compactRows,
                   filename: event.data.filename || "UOP_LEVELS.csv",
                   uploadedBy: currentEmail || "admin",
                   updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
                 });
               console.log(
                 "✅ Admin UOP synced to Firestore for all students successfully!",
+                compactRows.length,
               );
             } catch (err) {
               console.error("Error saving UOP to Firestore:", err);
+              alert("⚠️ Could not sync UOP to Firebase for students: " + (err && err.message ? err.message : err));
             }
           }
         }
@@ -1006,6 +1074,25 @@
           pendingCountLabel.innerText = pending.length;
           approvedCountLabel.innerText = approved.length;
 
+          // Helper to format expiry date for UI
+          function toDateInputVal(exp) {
+            if (!exp) return "";
+            const ms = typeof exp.toMillis === "function" ? exp.toMillis() : (typeof exp.seconds === "number" ? exp.seconds * 1000 : Date.parse(exp));
+            if (!ms || isNaN(ms)) return "";
+            const d = new Date(ms);
+            return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+          }
+          function renderExpiryBadge(exp) {
+            if (!exp) return '<span style="font-size:11px;color:#34d399;font-weight:600;">♾️ Unlimited Access</span>';
+            const ms = typeof exp.toMillis === "function" ? exp.toMillis() : (typeof exp.seconds === "number" ? exp.seconds * 1000 : Date.parse(exp));
+            if (!ms || isNaN(ms)) return "";
+            const label = new Date(ms).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+            if (Date.now() > ms) {
+              return `<span style="font-size:11px;color:#f87171;font-weight:700;">⏰ Expired (${label})</span>`;
+            }
+            return `<span style="font-size:11px;color:#fbbf24;font-weight:600;">⏳ Valid till ${label}</span>`;
+          }
+
           // Render Pending List
           if (pending.length === 0) {
             pendingList.innerHTML =
@@ -1013,7 +1100,7 @@
           } else {
             pendingList.innerHTML = pending
               .map(
-                (s) => `
+                (s, idx) => `
             <div class="student-item">
               <div class="student-info">
                 <img class="student-avatar" src="${s.photo || "./image/Glossy Blue Analytics Head Logo.png"}" alt="Avatar">
@@ -1022,8 +1109,9 @@
                   <div class="student-email">${escapeHtml(s.email)}</div>
                 </div>
               </div>
-              <div class="action-group">
-                <button class="btn-approve" onclick="updateStudentStatus('${s.id}', 'approved')">✅ Approve</button>
+              <div class="action-group" style="flex-wrap:wrap;gap:6px;">
+                <input type="date" id="pending-exp-${idx}" title="Optional Access Expiry Date (leave blank for unlimited)" style="background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;" />
+                <button class="btn-approve" onclick="updateStudentStatus('${s.id}', 'approved', document.getElementById('pending-exp-${idx}')?.value || '')">✅ Approve</button>
                 <button class="btn-reject" onclick="updateStudentStatus('${s.id}', 'rejected')">❌ Reject</button>
               </div>
             </div>
@@ -1039,28 +1127,124 @@
           } else {
             approvedList.innerHTML = approved
               .map(
-                (s) => `
+                (s, idx) => {
+                  const curVal = toDateInputVal(s.expiresAt);
+                  return `
             <div class="student-item">
               <div class="student-info">
                 <img class="student-avatar" src="${s.photo || "./image/Glossy Blue Analytics Head Logo.png"}" alt="Avatar">
                 <div class="student-text">
                   <div class="student-name">${escapeHtml(s.name || "Student")}</div>
                   <div class="student-email">${escapeHtml(s.email)}</div>
+                  <div style="margin-top:2px;">${renderExpiryBadge(s.expiresAt)}</div>
                 </div>
               </div>
-              <div class="action-group">
+              <div class="action-group" style="flex-wrap:wrap;gap:6px;">
+                <input type="date" id="approved-exp-${idx}" value="${curVal}" title="Set access expiry date" style="background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;" />
+                <button class="btn-approve" style="padding:5px 8px;font-size:11px;" onclick="updateStudentExpiry('${s.id}', document.getElementById('approved-exp-${idx}')?.value || '')">📅 Set Date</button>
+                ${curVal ? `<button class="btn-approve" style="background:#1e293b;border:1px solid #475569;padding:5px 8px;font-size:11px;" onclick="updateStudentExpiry('${s.id}', '')" title="Remove expiry (Unlimited)">♾️</button>` : ""}
                 <button class="btn-reject" onclick="updateStudentStatus('${s.id}', 'rejected')">🚫 Revoke</button>
               </div>
             </div>
-          `,
+          `;
+                },
               )
               .join("");
           }
         });
+
+        // Master Admin: also monitor all broker subcollections (brokers/{brokerId}/students)
+        const brokerSec = document.getElementById("broker-students-section");
+        const brokerList = document.getElementById("broker-students-list");
+        const brokerCountLabel = document.getElementById("broker-count-label");
+        const MASTER_CHECK = atob("YWxwaGFlZGdlcHJvYWNhZGVteUBnbWFpbC5jb20=");
+        const curEmailCheck = currentUser && currentUser.email ? currentUser.email.toLowerCase().trim() : "";
+
+        if (brokerSec && brokerList && brokerCountLabel && curEmailCheck === MASTER_CHECK) {
+          brokerSec.style.display = "block";
+          const brokerUnsubs = {};
+          const brokerData = {};
+
+          function renderAllBrokers() {
+            const rows = [];
+            Object.keys(brokerData).sort().forEach((bId) => {
+              (brokerData[bId] || []).forEach((s) => rows.push({ brokerId: bId, ...s }));
+            });
+            brokerCountLabel.innerText = rows.length;
+            if (rows.length === 0) {
+              brokerList.innerHTML = '<div class="empty-state">No broker students yet.</div>';
+              return;
+            }
+            brokerList.innerHTML = rows.map((s, idx) => {
+              const status = (s.status || "pending").toLowerCase();
+              const statusColor = status === "approved" ? "#34d399" : status === "rejected" ? "#f87171" : "#fbbf24";
+              const safeId = escapeHtml(s.id);
+              const safeBroker = escapeHtml(s.brokerId);
+              return `
+                <div class="student-item">
+                  <div class="student-info">
+                    <img class="student-avatar" src="${s.photo || "./image/Glossy Blue Analytics Head Logo.png"}" alt="Avatar">
+                    <div class="student-text">
+                      <div class="student-name">${escapeHtml(s.name || "Student")} <span style="font-size:10px;padding:2px 6px;border-radius:999px;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.4);color:#7dd3fc;text-transform:uppercase;margin-left:4px;">${safeBroker}</span></div>
+                      <div class="student-email">${escapeHtml(s.email || s.id)} · <span style="color:${statusColor};font-weight:700;text-transform:uppercase;">${escapeHtml(status)}</span></div>
+                    </div>
+                  </div>
+                  <div class="action-group" style="flex-wrap:wrap;gap:6px;">
+                    ${status !== "approved"
+                      ? `<button class="btn-approve" onclick="updateBrokerStudentStatus('${safeBroker}', '${safeId}', 'approved')">✅ Approve</button>`
+                      : ""}
+                    ${status !== "rejected"
+                      ? `<button class="btn-reject" onclick="updateBrokerStudentStatus('${safeBroker}', '${safeId}', 'rejected')">${status === "approved" ? "🚫 Revoke" : "❌ Reject"}</button>`
+                      : ""}
+                  </div>
+                </div>`;
+            }).join("");
+          }
+
+          function watchBroker(bId) {
+            if (!bId || brokerUnsubs[bId]) return;
+            brokerUnsubs[bId] = db.collection("brokers").doc(bId).collection("students").onSnapshot((snap) => {
+              const items = [];
+              snap.forEach((d) => {
+                const it = d.data() || {};
+                it.id = d.id;
+                items.push(it);
+              });
+              brokerData[bId] = items;
+              renderAllBrokers();
+            }, () => {});
+          }
+
+          watchBroker("tradevisor");
+          db.collection("brokers").onSnapshot((bSnap) => {
+            bSnap.forEach((bDoc) => watchBroker(bDoc.id));
+          }, () => {});
+        }
       }
 
-      // Admin Status Updater (1-Click)
-      window.updateStudentStatus = async function (emailId, status) {
+      window.updateBrokerStudentStatus = async function (brokerId, emailId, status) {
+        try {
+          await db.collection("brokers").doc(brokerId).collection("students").doc(emailId).update({
+            status: status,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          });
+        } catch (err) {
+          alert("Error updating broker student: " + err.message);
+        }
+      };
+
+      // Helper: convert YYYY-MM-DD to end-of-day (23:59:59) Firestore Timestamp
+      function buildExpiryTimestamp(dateStr) {
+        if (!dateStr) return null;
+        const parts = dateStr.split("-");
+        if (parts.length !== 3) return null;
+        const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 23, 59, 59, 999);
+        if (isNaN(dt.getTime())) return null;
+        return firebase.firestore.Timestamp.fromDate(dt);
+      }
+
+      // Admin Status Updater (1-Click + Optional Expiry Date)
+      window.updateStudentStatus = async function (emailId, status, expiryDateStr) {
         const myEmail =
           currentUser && currentUser.email
             ? currentUser.email.toLowerCase().trim()
@@ -1070,12 +1254,28 @@
           return;
         }
         try {
-          await db.collection("students").doc(emailId).update({
+          const payload = {
             status: status,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          };
+          if (status === "approved") {
+            payload.expiresAt = expiryDateStr ? buildExpiryTimestamp(expiryDateStr) : null;
+          }
+          await db.collection("students").doc(emailId).update(payload);
+        } catch (err) {
+          alert("Error updating status: " + err.message);
+        }
+      };
+
+      // Admin Expiry Date Updater for Already-Approved Students
+      window.updateStudentExpiry = async function (emailId, expiryDateStr) {
+        try {
+          await db.collection("students").doc(emailId).update({
+            expiresAt: expiryDateStr ? buildExpiryTimestamp(expiryDateStr) : null,
             updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
           });
         } catch (err) {
-          alert("Error updating status: " + err.message);
+          alert("Error updating expiry date: " + err.message);
         }
       };
 
