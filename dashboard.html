@@ -376,6 +376,17 @@
           <span id="user-name">Student</span>
         </div>
 
+        <!-- Sharekhan Daily OTP Login Button (Only shown to Admin) -->
+        <button
+          class="admin-badge-btn"
+          id="sharekhan-otp-btn"
+          title="Open official Sharekhan login page to enter daily OTP"
+          style="display: none; background: linear-gradient(135deg, #0f766e, #0d9488); border-color: #2dd4bf;"
+        >
+          <span id="sharekhan-otp-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; display: inline-block;"></span>
+          <span id="sharekhan-otp-label">🔑 Add OTP</span>
+        </button>
+
         <!-- Admin Manager Button (Only shown to client) -->
         <button class="admin-badge-btn" id="admin-mgr-btn">
           <span>🎓 Student Manager</span>
@@ -582,8 +593,8 @@
             </div>
           </div>
 
-          <div id="broker-students-section" style="display: none;">
-            <div class="roster-sec-title" style="color: #38bdf8;">
+          <div id="broker-students-section" style="display: none">
+            <div class="roster-sec-title" style="color: #38bdf8">
               🏢 Broker Students (<span id="broker-count-label">0</span>)
             </div>
             <div id="broker-students-list">
@@ -626,6 +637,7 @@
       const userAvatar = document.getElementById("user-avatar");
       const userName = document.getElementById("user-name");
       const adminMgrBtn = document.getElementById("admin-mgr-btn");
+      const sharekhanOtpBtn = document.getElementById("sharekhan-otp-btn");
       const adminCount = document.getElementById("admin-count");
       const logoutBtn = document.getElementById("logout-btn");
       const googleLoginBtn = document.getElementById("google-login-btn");
@@ -682,6 +694,7 @@
           showView("auth");
           userPill.style.display = "none";
           adminMgrBtn.style.display = "none";
+          if (sharekhanOtpBtn) sharekhanOtpBtn.style.display = "none";
           logoutBtn.style.display = "none";
           if (headerDot) headerDot.className = "live-dot";
           if (headerStatus) headerStatus.innerText = "APA + Momentum Dashboard";
@@ -744,6 +757,12 @@
         if (isAdmin) {
           // ADMIN FLOW: Unlocked by default + Show Manager Button
           adminMgrBtn.style.display = "inline-flex";
+          if (sharekhanOtpBtn) {
+            sharekhanOtpBtn.style.display = "inline-flex";
+            if (typeof window.__refreshSharekhanStatus === "function") {
+              window.__refreshSharekhanStatus();
+            }
+          }
           initAdminManager();
           unlockDashboard();
           return;
@@ -799,7 +818,9 @@
               month: "short",
               year: "numeric",
             });
-            const rSub = rejectedGate ? rejectedGate.querySelector(".card-sub") : null;
+            const rSub = rejectedGate
+              ? rejectedGate.querySelector(".card-sub")
+              : null;
             if (rSub) {
               rSub.textContent = `Your access/testing period expired on ${expStr}. Please contact the academy administration to renew access.`;
             }
@@ -812,14 +833,23 @@
             if (data.role === "admin") {
               isAdmin = true;
               adminMgrBtn.style.display = "inline-flex";
+          if (sharekhanOtpBtn) {
+            sharekhanOtpBtn.style.display = "inline-flex";
+            if (typeof window.__refreshSharekhanStatus === "function") {
+              window.__refreshSharekhanStatus();
+            }
+          }
               initAdminManager();
             } else if (expMs !== null) {
               const msLeft = expMs - Date.now();
               if (msLeft > 0 && msLeft < 2147483647) {
                 studentExpiryTimer = setTimeout(() => {
-                  const rSub = rejectedGate ? rejectedGate.querySelector(".card-sub") : null;
+                  const rSub = rejectedGate
+                    ? rejectedGate.querySelector(".card-sub")
+                    : null;
                   if (rSub) {
-                    rSub.textContent = "Your access/testing period has expired. Please contact the academy administration to renew access.";
+                    rSub.textContent =
+                      "Your access/testing period has expired. Please contact the academy administration to renew access.";
                   }
                   showView("rejected");
                   stopEnginePolling();
@@ -828,9 +858,12 @@
             }
             unlockDashboard();
           } else if (status === "rejected") {
-            const rSub = rejectedGate ? rejectedGate.querySelector(".card-sub") : null;
+            const rSub = rejectedGate
+              ? rejectedGate.querySelector(".card-sub")
+              : null;
             if (rSub) {
-              rSub.textContent = "Your account is currently inactive on the AlphaEdge Pro institutional roster. Please contact the academy administration to renew access.";
+              rSub.textContent =
+                "Your account is currently inactive on the AlphaEdge Pro institutional roster. Please contact the academy administration to renew access.";
             }
             showView("rejected");
             stopEnginePolling();
@@ -1034,7 +1067,10 @@
               );
             } catch (err) {
               console.error("Error saving UOP to Firestore:", err);
-              alert("⚠️ Could not sync UOP to Firebase for students: " + (err && err.message ? err.message : err));
+              alert(
+                "⚠️ Could not sync UOP to Firebase for students: " +
+                  (err && err.message ? err.message : err),
+              );
             }
           }
         }
@@ -1077,16 +1113,37 @@
           // Helper to format expiry date for UI
           function toDateInputVal(exp) {
             if (!exp) return "";
-            const ms = typeof exp.toMillis === "function" ? exp.toMillis() : (typeof exp.seconds === "number" ? exp.seconds * 1000 : Date.parse(exp));
+            const ms =
+              typeof exp.toMillis === "function"
+                ? exp.toMillis()
+                : typeof exp.seconds === "number"
+                  ? exp.seconds * 1000
+                  : Date.parse(exp);
             if (!ms || isNaN(ms)) return "";
             const d = new Date(ms);
-            return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+            return (
+              d.getFullYear() +
+              "-" +
+              String(d.getMonth() + 1).padStart(2, "0") +
+              "-" +
+              String(d.getDate()).padStart(2, "0")
+            );
           }
           function renderExpiryBadge(exp) {
-            if (!exp) return '<span style="font-size:11px;color:#34d399;font-weight:600;">♾️ Unlimited Access</span>';
-            const ms = typeof exp.toMillis === "function" ? exp.toMillis() : (typeof exp.seconds === "number" ? exp.seconds * 1000 : Date.parse(exp));
+            if (!exp)
+              return '<span style="font-size:11px;color:#34d399;font-weight:600;">♾️ Unlimited Access</span>';
+            const ms =
+              typeof exp.toMillis === "function"
+                ? exp.toMillis()
+                : typeof exp.seconds === "number"
+                  ? exp.seconds * 1000
+                  : Date.parse(exp);
             if (!ms || isNaN(ms)) return "";
-            const label = new Date(ms).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+            const label = new Date(ms).toLocaleDateString("en-IN", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            });
             if (Date.now() > ms) {
               return `<span style="font-size:11px;color:#f87171;font-weight:700;">⏰ Expired (${label})</span>`;
             }
@@ -1126,10 +1183,9 @@
               '<div class="empty-state">No approved students yet.</div>';
           } else {
             approvedList.innerHTML = approved
-              .map(
-                (s, idx) => {
-                  const curVal = toDateInputVal(s.expiresAt);
-                  return `
+              .map((s, idx) => {
+                const curVal = toDateInputVal(s.expiresAt);
+                return `
             <div class="student-item">
               <div class="student-info">
                 <img class="student-avatar" src="${s.photo || "./image/Glossy Blue Analytics Head Logo.png"}" alt="Avatar">
@@ -1147,8 +1203,7 @@
               </div>
             </div>
           `;
-                },
-              )
+              })
               .join("");
           }
         });
@@ -1158,9 +1213,17 @@
         const brokerList = document.getElementById("broker-students-list");
         const brokerCountLabel = document.getElementById("broker-count-label");
         const MASTER_CHECK = atob("YWxwaGFlZGdlcHJvYWNhZGVteUBnbWFpbC5jb20=");
-        const curEmailCheck = currentUser && currentUser.email ? currentUser.email.toLowerCase().trim() : "";
+        const curEmailCheck =
+          currentUser && currentUser.email
+            ? currentUser.email.toLowerCase().trim()
+            : "";
 
-        if (brokerSec && brokerList && brokerCountLabel && curEmailCheck === MASTER_CHECK) {
+        if (
+          brokerSec &&
+          brokerList &&
+          brokerCountLabel &&
+          curEmailCheck === MASTER_CHECK
+        ) {
           brokerSec.style.display = "block";
           const brokerUnsubs = {};
           const brokerAdminUnsubs = {};
@@ -1168,19 +1231,26 @@
           const brokerAdmins = {};
 
           function renderAllBrokers() {
-            const brokerIds = Array.from(new Set([
-              ...Object.keys(brokerData),
-              ...Object.keys(brokerAdmins),
-            ])).sort();
+            const brokerIds = Array.from(
+              new Set([
+                ...Object.keys(brokerData),
+                ...Object.keys(brokerAdmins),
+              ]),
+            ).sort();
 
             const filteredByBroker = {};
             let totalStudents = 0;
             brokerIds.forEach((bId) => {
               const adminEmailsSet = new Set(
-                (brokerAdmins[bId] || []).map((a) => (a.email || a.id || "").toLowerCase().trim())
+                (brokerAdmins[bId] || []).map((a) =>
+                  (a.email || a.id || "").toLowerCase().trim(),
+                ),
               );
               const list = (brokerData[bId] || []).filter(
-                (s) => !adminEmailsSet.has((s.email || s.id || "").toLowerCase().trim())
+                (s) =>
+                  !adminEmailsSet.has(
+                    (s.email || s.id || "").toLowerCase().trim(),
+                  ),
               );
               filteredByBroker[bId] = list;
               totalStudents += list.length;
@@ -1188,29 +1258,40 @@
             brokerCountLabel.innerText = totalStudents;
 
             if (brokerIds.length === 0) {
-              brokerList.innerHTML = '<div class="empty-state">No brokers found yet.</div>';
+              brokerList.innerHTML =
+                '<div class="empty-state">No brokers found yet.</div>';
               return;
             }
 
-            brokerList.innerHTML = brokerIds.map((bId) => {
-              const safeBroker = escapeHtml(bId);
-              const admins = brokerAdmins[bId] || [];
-              const students = filteredByBroker[bId] || [];
-              const adminHtml = admins.length
-                ? admins.map((a) => {
-                    const active = a.active !== false;
-                    const safeAdminId = escapeHtml(a.id);
-                    return `<span style="display:inline-flex;align-items:center;gap:6px;font-size:11px;padding:2px 4px 2px 8px;border-radius:999px;background:${active ? "rgba(250,204,21,0.14)" : "rgba(148,163,184,0.14)"};border:1px solid ${active ? "rgba(250,204,21,0.4)" : "rgba(148,163,184,0.3)"};color:${active ? "#fde047" : "#94a3b8"};font-weight:700;">👑 ${escapeHtml(a.email || a.id)}${active ? "" : " (disabled)"} <button type="button" onclick="toggleBrokerAdmin('${safeBroker}', '${safeAdminId}', ${active ? "false" : "true"})" style="border:none;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:800;cursor:pointer;background:${active ? "rgba(239,68,68,0.28)" : "rgba(34,197,94,0.28)"};color:${active ? "#fecaca" : "#bbf7d0"};">${active ? "Disable" : "Enable"}</button></span>`;
-                  }).join(" ")
-                : '<span style="font-size:11px;color:#64748b;">No admin assigned</span>';
+            brokerList.innerHTML = brokerIds
+              .map((bId) => {
+                const safeBroker = escapeHtml(bId);
+                const admins = brokerAdmins[bId] || [];
+                const students = filteredByBroker[bId] || [];
+                const adminHtml = admins.length
+                  ? admins
+                      .map((a) => {
+                        const active = a.active !== false;
+                        const safeAdminId = escapeHtml(a.id);
+                        return `<span style="display:inline-flex;align-items:center;gap:6px;font-size:11px;padding:2px 4px 2px 8px;border-radius:999px;background:${active ? "rgba(250,204,21,0.14)" : "rgba(148,163,184,0.14)"};border:1px solid ${active ? "rgba(250,204,21,0.4)" : "rgba(148,163,184,0.3)"};color:${active ? "#fde047" : "#94a3b8"};font-weight:700;">👑 ${escapeHtml(a.email || a.id)}${active ? "" : " (disabled)"} <button type="button" onclick="toggleBrokerAdmin('${safeBroker}', '${safeAdminId}', ${active ? "false" : "true"})" style="border:none;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:800;cursor:pointer;background:${active ? "rgba(239,68,68,0.28)" : "rgba(34,197,94,0.28)"};color:${active ? "#fecaca" : "#bbf7d0"};">${active ? "Disable" : "Enable"}</button></span>`;
+                      })
+                      .join(" ")
+                  : '<span style="font-size:11px;color:#64748b;">No admin assigned</span>';
 
-              const studentsHtml = students.length === 0
-                ? '<div class="empty-state" style="padding:10px;font-size:12px;">No students for this broker yet.</div>'
-                : students.map((s) => {
-                    const status = (s.status || "pending").toLowerCase();
-                    const statusColor = status === "approved" ? "#34d399" : status === "rejected" ? "#f87171" : "#fbbf24";
-                    const safeId = escapeHtml(s.id);
-                    return `
+                const studentsHtml =
+                  students.length === 0
+                    ? '<div class="empty-state" style="padding:10px;font-size:12px;">No students for this broker yet.</div>'
+                    : students
+                        .map((s) => {
+                          const status = (s.status || "pending").toLowerCase();
+                          const statusColor =
+                            status === "approved"
+                              ? "#34d399"
+                              : status === "rejected"
+                                ? "#f87171"
+                                : "#fbbf24";
+                          const safeId = escapeHtml(s.id);
+                          return `
                       <div class="student-item">
                         <div class="student-info">
                           <img class="student-avatar" src="${s.photo || "./image/Glossy Blue Analytics Head Logo.png"}" alt="Avatar">
@@ -1220,17 +1301,22 @@
                           </div>
                         </div>
                         <div class="action-group" style="flex-wrap:wrap;gap:6px;">
-                          ${status !== "approved"
-                            ? `<button class="btn-approve" onclick="updateBrokerStudentStatus('${safeBroker}', '${safeId}', 'approved')">✅ Approve</button>`
-                            : ""}
-                          ${status !== "rejected"
-                            ? `<button class="btn-reject" onclick="updateBrokerStudentStatus('${safeBroker}', '${safeId}', 'rejected')">${status === "approved" ? "🚫 Revoke" : "❌ Reject"}</button>`
-                            : ""}
+                          ${
+                            status !== "approved"
+                              ? `<button class="btn-approve" onclick="updateBrokerStudentStatus('${safeBroker}', '${safeId}', 'approved')">✅ Approve</button>`
+                              : ""
+                          }
+                          ${
+                            status !== "rejected"
+                              ? `<button class="btn-reject" onclick="updateBrokerStudentStatus('${safeBroker}', '${safeId}', 'rejected')">${status === "approved" ? "🚫 Revoke" : "❌ Reject"}</button>`
+                              : ""
+                          }
                         </div>
                       </div>`;
-                  }).join("");
+                        })
+                        .join("");
 
-              return `
+                return `
                 <div style="border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:rgba(15,23,42,0.45);">
                   <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,0.14);">
                     <span style="font-size:12px;font-weight:900;letter-spacing:0.06em;color:#7dd3fc;text-transform:uppercase;">🏢 ${safeBroker} (${students.length})</span>
@@ -1238,61 +1324,97 @@
                   </div>
                   ${studentsHtml}
                 </div>`;
-            }).join("");
+              })
+              .join("");
           }
 
           function watchBroker(bId) {
             if (!bId) return;
             if (!brokerUnsubs[bId]) {
-              brokerUnsubs[bId] = db.collection("brokers").doc(bId).collection("students").onSnapshot((snap) => {
-                const items = [];
-                snap.forEach((d) => {
-                  const it = d.data() || {};
-                  it.id = d.id;
-                  items.push(it);
-                });
-                brokerData[bId] = items;
-                renderAllBrokers();
-              }, () => {});
+              brokerUnsubs[bId] = db
+                .collection("brokers")
+                .doc(bId)
+                .collection("students")
+                .onSnapshot(
+                  (snap) => {
+                    const items = [];
+                    snap.forEach((d) => {
+                      const it = d.data() || {};
+                      it.id = d.id;
+                      items.push(it);
+                    });
+                    brokerData[bId] = items;
+                    renderAllBrokers();
+                  },
+                  () => {},
+                );
             }
             if (!brokerAdminUnsubs[bId]) {
-              brokerAdminUnsubs[bId] = db.collection("brokers").doc(bId).collection("admins").onSnapshot((snap) => {
-                const items = [];
-                snap.forEach((d) => {
-                  const it = d.data() || {};
-                  it.id = d.id;
-                  items.push(it);
-                });
-                brokerAdmins[bId] = items;
-                renderAllBrokers();
-              }, () => {});
+              brokerAdminUnsubs[bId] = db
+                .collection("brokers")
+                .doc(bId)
+                .collection("admins")
+                .onSnapshot(
+                  (snap) => {
+                    const items = [];
+                    snap.forEach((d) => {
+                      const it = d.data() || {};
+                      it.id = d.id;
+                      items.push(it);
+                    });
+                    brokerAdmins[bId] = items;
+                    renderAllBrokers();
+                  },
+                  () => {},
+                );
             }
           }
 
           watchBroker("tradevisor");
-          db.collection("brokers").onSnapshot((bSnap) => {
-            bSnap.forEach((bDoc) => watchBroker(bDoc.id));
-          }, () => {});
+          db.collection("brokers").onSnapshot(
+            (bSnap) => {
+              bSnap.forEach((bDoc) => watchBroker(bDoc.id));
+            },
+            () => {},
+          );
         }
       }
 
-      window.updateBrokerStudentStatus = async function (brokerId, emailId, status) {
+      window.updateBrokerStudentStatus = async function (
+        brokerId,
+        emailId,
+        status,
+      ) {
         try {
-          await db.collection("brokers").doc(brokerId).collection("students").doc(emailId).update({
-            status: status,
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          });
+          await db
+            .collection("brokers")
+            .doc(brokerId)
+            .collection("students")
+            .doc(emailId)
+            .update({
+              status: status,
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            });
         } catch (err) {
           alert("Error updating broker student: " + err.message);
         }
       };
 
-      window.toggleBrokerAdmin = async function (brokerId, adminEmailId, makeActive) {
+      window.toggleBrokerAdmin = async function (
+        brokerId,
+        adminEmailId,
+        makeActive,
+      ) {
         try {
-          await db.collection("brokers").doc(brokerId).collection("admins").doc(adminEmailId).update({
-            active: Boolean(makeActive),
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          });
+          await db
+            .collection("brokers")
+            .doc(brokerId)
+            .collection("admins")
+            .doc(adminEmailId)
+            .update({
+              active: Boolean(makeActive),
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            });
         } catch (err) {
           alert("Error updating broker admin: " + err.message);
         }
@@ -1303,13 +1425,25 @@
         if (!dateStr) return null;
         const parts = dateStr.split("-");
         if (parts.length !== 3) return null;
-        const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 23, 59, 59, 999);
+        const dt = new Date(
+          Number(parts[0]),
+          Number(parts[1]) - 1,
+          Number(parts[2]),
+          23,
+          59,
+          59,
+          999,
+        );
         if (isNaN(dt.getTime())) return null;
         return firebase.firestore.Timestamp.fromDate(dt);
       }
 
       // Admin Status Updater (1-Click + Optional Expiry Date)
-      window.updateStudentStatus = async function (emailId, status, expiryDateStr) {
+      window.updateStudentStatus = async function (
+        emailId,
+        status,
+        expiryDateStr,
+      ) {
         const myEmail =
           currentUser && currentUser.email
             ? currentUser.email.toLowerCase().trim()
@@ -1324,7 +1458,9 @@
             updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
           };
           if (status === "approved") {
-            payload.expiresAt = expiryDateStr ? buildExpiryTimestamp(expiryDateStr) : null;
+            payload.expiresAt = expiryDateStr
+              ? buildExpiryTimestamp(expiryDateStr)
+              : null;
           }
           await db.collection("students").doc(emailId).update(payload);
         } catch (err) {
@@ -1335,14 +1471,73 @@
       // Admin Expiry Date Updater for Already-Approved Students
       window.updateStudentExpiry = async function (emailId, expiryDateStr) {
         try {
-          await db.collection("students").doc(emailId).update({
-            expiresAt: expiryDateStr ? buildExpiryTimestamp(expiryDateStr) : null,
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          });
+          await db
+            .collection("students")
+            .doc(emailId)
+            .update({
+              expiresAt: expiryDateStr
+                ? buildExpiryTimestamp(expiryDateStr)
+                : null,
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            });
         } catch (err) {
           alert("Error updating expiry date: " + err.message);
         }
       };
+
+      // Sharekhan Daily OTP Login Button (Admin only — opens official Sharekhan OTP page)
+      const SHAREKHAN_LIVE_BASE = "https://live.alphaedgeproacademy.com";
+      window.__refreshSharekhanStatus = async function () {
+        if (!sharekhanOtpBtn || sharekhanOtpBtn.style.display === "none") return;
+        const dot = document.getElementById("sharekhan-otp-dot");
+        const lbl = document.getElementById("sharekhan-otp-label");
+        try {
+          const r = await fetch(SHAREKHAN_LIVE_BASE + "/api/sharekhan/status", {
+            cache: "no-store",
+            mode: "cors",
+          });
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          const d = await r.json();
+          if (d && d.connected) {
+            if (dot) dot.style.background = "#34d399";
+            if (lbl) lbl.textContent = "Sharekhan Live";
+            sharekhanOtpBtn.style.background = "linear-gradient(135deg, #065f46, #059669)";
+            sharekhanOtpBtn.style.borderColor = "#34d399";
+            sharekhanOtpBtn.title = "Sharekhan connected for " + (d.today || "today") + " (click to re-login / refresh OTP)";
+          } else {
+            if (dot) dot.style.background = "#f87171";
+            if (lbl) lbl.textContent = "🔑 Add OTP";
+            sharekhanOtpBtn.style.background = "linear-gradient(135deg, #b45309, #d97706)";
+            sharekhanOtpBtn.style.borderColor = "#fbbf24";
+            sharekhanOtpBtn.title = "Click to open Sharekhan official login page and enter today's OTP";
+          }
+        } catch (e) {
+          if (dot) dot.style.background = "#fbbf24";
+          if (lbl) lbl.textContent = "🔑 Add OTP";
+        }
+      };
+      if (sharekhanOtpBtn) {
+        sharekhanOtpBtn.addEventListener("click", () => {
+          const w = window.open(
+            SHAREKHAN_LIVE_BASE + "/api/sharekhan/login",
+            "sharekhan_otp_login",
+            "width=520,height=700,noopener=no"
+          );
+          if (!w) {
+            window.open(SHAREKHAN_LIVE_BASE + "/api/sharekhan/login", "_blank");
+          }
+        });
+      }
+      window.addEventListener("message", (ev) => {
+        if (ev && ev.data && ev.data.type === "sharekhan-login-ok") {
+          window.__refreshSharekhanStatus();
+        }
+      });
+      window.addEventListener("focus", () => {
+        if (typeof window.__refreshSharekhanStatus === "function") {
+          window.__refreshSharekhanStatus();
+        }
+      });
 
       // Modal Toggles
       adminMgrBtn.addEventListener("click", () => {
