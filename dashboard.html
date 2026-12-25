@@ -1153,7 +1153,7 @@
           }
         });
 
-        // Master Admin: also monitor all broker subcollections (brokers/{brokerId}/students)
+        // Master Admin: also monitor all broker admins & students (brokers/{brokerId}/admins & /students)
         const brokerSec = document.getElementById("broker-students-section");
         const brokerList = document.getElementById("broker-students-list");
         const brokerCountLabel = document.getElementById("broker-count-label");
@@ -1163,56 +1163,99 @@
         if (brokerSec && brokerList && brokerCountLabel && curEmailCheck === MASTER_CHECK) {
           brokerSec.style.display = "block";
           const brokerUnsubs = {};
+          const brokerAdminUnsubs = {};
           const brokerData = {};
+          const brokerAdmins = {};
 
           function renderAllBrokers() {
-            const rows = [];
-            Object.keys(brokerData).sort().forEach((bId) => {
-              (brokerData[bId] || []).forEach((s) => rows.push({ brokerId: bId, ...s }));
-            });
-            brokerCountLabel.innerText = rows.length;
-            if (rows.length === 0) {
-              brokerList.innerHTML = '<div class="empty-state">No broker students yet.</div>';
+            const brokerIds = Array.from(new Set([
+              ...Object.keys(brokerData),
+              ...Object.keys(brokerAdmins),
+            ])).sort();
+
+            let totalStudents = 0;
+            brokerIds.forEach((bId) => { totalStudents += (brokerData[bId] || []).length; });
+            brokerCountLabel.innerText = totalStudents;
+
+            if (brokerIds.length === 0) {
+              brokerList.innerHTML = '<div class="empty-state">No brokers found yet.</div>';
               return;
             }
-            brokerList.innerHTML = rows.map((s, idx) => {
-              const status = (s.status || "pending").toLowerCase();
-              const statusColor = status === "approved" ? "#34d399" : status === "rejected" ? "#f87171" : "#fbbf24";
-              const safeId = escapeHtml(s.id);
-              const safeBroker = escapeHtml(s.brokerId);
+
+            brokerList.innerHTML = brokerIds.map((bId) => {
+              const safeBroker = escapeHtml(bId);
+              const admins = brokerAdmins[bId] || [];
+              const students = brokerData[bId] || [];
+              const adminHtml = admins.length
+                ? admins.map((a) => {
+                    const active = a.active !== false;
+                    return `<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 8px;border-radius:999px;background:${active ? "rgba(250,204,21,0.14)" : "rgba(148,163,184,0.14)"};border:1px solid ${active ? "rgba(250,204,21,0.4)" : "rgba(148,163,184,0.3)"};color:${active ? "#fde047" : "#94a3b8"};font-weight:700;">👑 ${escapeHtml(a.email || a.id)}${active ? "" : " (inactive)"}</span>`;
+                  }).join(" ")
+                : '<span style="font-size:11px;color:#64748b;">No admin assigned</span>';
+
+              const studentsHtml = students.length === 0
+                ? '<div class="empty-state" style="padding:10px;font-size:12px;">No students for this broker yet.</div>'
+                : students.map((s) => {
+                    const status = (s.status || "pending").toLowerCase();
+                    const statusColor = status === "approved" ? "#34d399" : status === "rejected" ? "#f87171" : "#fbbf24";
+                    const safeId = escapeHtml(s.id);
+                    return `
+                      <div class="student-item">
+                        <div class="student-info">
+                          <img class="student-avatar" src="${s.photo || "./image/Glossy Blue Analytics Head Logo.png"}" alt="Avatar">
+                          <div class="student-text">
+                            <div class="student-name">${escapeHtml(s.name || "Student")}</div>
+                            <div class="student-email">${escapeHtml(s.email || s.id)} · <span style="color:${statusColor};font-weight:700;text-transform:uppercase;">${escapeHtml(status)}</span></div>
+                          </div>
+                        </div>
+                        <div class="action-group" style="flex-wrap:wrap;gap:6px;">
+                          ${status !== "approved"
+                            ? `<button class="btn-approve" onclick="updateBrokerStudentStatus('${safeBroker}', '${safeId}', 'approved')">✅ Approve</button>`
+                            : ""}
+                          ${status !== "rejected"
+                            ? `<button class="btn-reject" onclick="updateBrokerStudentStatus('${safeBroker}', '${safeId}', 'rejected')">${status === "approved" ? "🚫 Revoke" : "❌ Reject"}</button>`
+                            : ""}
+                        </div>
+                      </div>`;
+                  }).join("");
+
               return `
-                <div class="student-item">
-                  <div class="student-info">
-                    <img class="student-avatar" src="${s.photo || "./image/Glossy Blue Analytics Head Logo.png"}" alt="Avatar">
-                    <div class="student-text">
-                      <div class="student-name">${escapeHtml(s.name || "Student")} <span style="font-size:10px;padding:2px 6px;border-radius:999px;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.4);color:#7dd3fc;text-transform:uppercase;margin-left:4px;">${safeBroker}</span></div>
-                      <div class="student-email">${escapeHtml(s.email || s.id)} · <span style="color:${statusColor};font-weight:700;text-transform:uppercase;">${escapeHtml(status)}</span></div>
-                    </div>
+                <div style="border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:rgba(15,23,42,0.45);">
+                  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,0.14);">
+                    <span style="font-size:12px;font-weight:900;letter-spacing:0.06em;color:#7dd3fc;text-transform:uppercase;">🏢 ${safeBroker} (${students.length})</span>
+                    <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;">${adminHtml}</div>
                   </div>
-                  <div class="action-group" style="flex-wrap:wrap;gap:6px;">
-                    ${status !== "approved"
-                      ? `<button class="btn-approve" onclick="updateBrokerStudentStatus('${safeBroker}', '${safeId}', 'approved')">✅ Approve</button>`
-                      : ""}
-                    ${status !== "rejected"
-                      ? `<button class="btn-reject" onclick="updateBrokerStudentStatus('${safeBroker}', '${safeId}', 'rejected')">${status === "approved" ? "🚫 Revoke" : "❌ Reject"}</button>`
-                      : ""}
-                  </div>
+                  ${studentsHtml}
                 </div>`;
             }).join("");
           }
 
           function watchBroker(bId) {
-            if (!bId || brokerUnsubs[bId]) return;
-            brokerUnsubs[bId] = db.collection("brokers").doc(bId).collection("students").onSnapshot((snap) => {
-              const items = [];
-              snap.forEach((d) => {
-                const it = d.data() || {};
-                it.id = d.id;
-                items.push(it);
-              });
-              brokerData[bId] = items;
-              renderAllBrokers();
-            }, () => {});
+            if (!bId) return;
+            if (!brokerUnsubs[bId]) {
+              brokerUnsubs[bId] = db.collection("brokers").doc(bId).collection("students").onSnapshot((snap) => {
+                const items = [];
+                snap.forEach((d) => {
+                  const it = d.data() || {};
+                  it.id = d.id;
+                  items.push(it);
+                });
+                brokerData[bId] = items;
+                renderAllBrokers();
+              }, () => {});
+            }
+            if (!brokerAdminUnsubs[bId]) {
+              brokerAdminUnsubs[bId] = db.collection("brokers").doc(bId).collection("admins").onSnapshot((snap) => {
+                const items = [];
+                snap.forEach((d) => {
+                  const it = d.data() || {};
+                  it.id = d.id;
+                  items.push(it);
+                });
+                brokerAdmins[bId] = items;
+                renderAllBrokers();
+              }, () => {});
+            }
           }
 
           watchBroker("tradevisor");
