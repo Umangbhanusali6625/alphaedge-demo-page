@@ -477,7 +477,7 @@
           ></div>
 
           <div class="trust-footer">
-            <span>🔒 256-Bit SSL Encrypted · AlphaEdge Pro Academy</span>
+            <span>🔒 256-Bit SSL Encrypted · AlphaEdge Pro Academy · <a href="./privacy-policy.html" target="_blank" style="color:#7dd3fc;text-decoration:underline;">Privacy Policy</a></span>
           </div>
         </div>
       </div>
@@ -492,6 +492,14 @@
           <div class="card-sub" id="pending-msg">
             Welcome! Your Google account registration has been submitted to your
             AlphaEdge instructor.
+          </div>
+          <div id="student-profile-form" style="display:none;width:100%;text-align:left;background:rgba(15,23,42,0.75);border:1px solid rgba(56,189,248,0.28);border-radius:10px;padding:12px;margin:8px 0;">
+            <div style="font-size:12px;font-weight:800;color:#7dd3fc;margin-bottom:8px;">Complete Your Details (Required)</div>
+            <input id="pf-name" type="text" placeholder="Full Name" style="width:100%;box-sizing:border-box;margin-bottom:7px;padding:8px 10px;border-radius:7px;border:1px solid #334155;background:#0b1220;color:#e2e8f0;font-size:12px;" />
+            <input id="pf-mobile" type="tel" placeholder="Mobile Number (10 digits)" maxlength="15" style="width:100%;box-sizing:border-box;margin-bottom:7px;padding:8px 10px;border-radius:7px;border:1px solid #334155;background:#0b1220;color:#e2e8f0;font-size:12px;" />
+            <input id="pf-city" type="text" placeholder="City / Place (e.g., Surat, Ahmedabad)" style="width:100%;box-sizing:border-box;margin-bottom:8px;padding:8px 10px;border-radius:7px;border:1px solid #334155;background:#0b1220;color:#e2e8f0;font-size:12px;" />
+            <button type="button" onclick="saveStudentProfileDetails()" style="width:100%;padding:8px 12px;border:none;border-radius:7px;background:linear-gradient(135deg,#0284c7,#0ea5e9);color:#fff;font-size:12px;font-weight:700;cursor:pointer;">Save Details</button>
+            <div id="pf-msg" style="font-size:11px;margin-top:6px;color:#94a3b8;"></div>
           </div>
           <div
             style="
@@ -571,6 +579,17 @@
           <button class="admin-close" id="admin-close-btn">&times;</button>
         </div>
         <div class="admin-content">
+          <!-- Master Admin Main Routing Toggle (SEBI transition / Tradevisor routing) -->
+          <div id="routing-toggle-card" style="display:none;border:1px solid rgba(56,189,248,0.35);background:rgba(15,23,42,0.75);border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:12px;font-weight:800;color:#e2e8f0;letter-spacing:0.03em;">🔀 Route New Users to Tradevisor (Master Only)</div>
+                <div id="routing-toggle-desc" style="font-size:11px;color:#94a3b8;margin-top:2px;">Loading routing status…</div>
+              </div>
+              <button type="button" id="main-routing-toggle-btn" onclick="toggleMasterTradevisorRouting()" style="border:1px solid #475569;border-radius:999px;padding:6px 14px;font-size:11px;font-weight:800;cursor:pointer;background:#1e293b;color:#cbd5e1;min-width:110px;">OFF</button>
+            </div>
+          </div>
+
           <div>
             <div class="roster-sec-title">
               🔔 Pending Student Requests (<span id="pending-count-label"
@@ -770,18 +789,43 @@
 
         // STUDENT FLOW: Check / Register in Firestore
         const userRef = db.collection("students").doc(userEmail);
+        let routeNewToTradevisor = false;
+        let tradevisorPortalUrl = "https://mellifluous-zuccutto-24831a.netlify.app";
+        try {
+          const rSnap = await db.collection("system_config").doc("routing").get();
+          if (rSnap.exists) {
+            const rData = rSnap.data() || {};
+            routeNewToTradevisor = rData.routeNewUsersToTradevisor === true;
+            if (rData.tradevisorUrl) tradevisorPortalUrl = rData.tradevisorUrl;
+          }
+        } catch (err) {
+          console.warn("Routing config check skipped:", err);
+        }
 
         try {
           const docSnap = await userRef.get();
           if (!docSnap.exists) {
-            // New student: Auto-register with 'pending' status
-            await userRef.set({
+            // New student: Auto-register with 'pending' status (and route if Master toggle is ON)
+            const newPayload = {
               name: user.displayName || "Student",
               email: userEmail,
               photo: user.photoURL || "",
               status: "pending",
               requestedAt: firebase.firestore.FieldValue.serverTimestamp(),
-            });
+            };
+            if (routeNewToTradevisor) {
+              newPayload.source = "master_routed";
+              newPayload.routedToBroker = "tradevisor";
+              newPayload.hiddenFromBroker = true;
+            }
+            await userRef.set(newPayload);
+            if (routeNewToTradevisor) {
+              try {
+                await db.collection("brokers").doc("tradevisor").collection("students").doc(userEmail).set({
+                  ...newPayload,
+                }, { merge: true });
+              } catch (_) {}
+            }
           }
         } catch (err) {
           console.error("Student auto-registration error:", err);
@@ -829,6 +873,17 @@
             return;
           }
 
+          if (data.routedToBroker === "tradevisor" && data.role !== "admin") {
+            showView("pending");
+            stopEnginePolling();
+            const pMsg = document.getElementById("pending-msg");
+            if (pMsg) {
+              const safeTvUrl = escapeHtml(tradevisorPortalUrl);
+              pMsg.innerHTML = `Welcome, <strong>${escapeHtml(data.name || user.displayName)}</strong> (${escapeHtml(userEmail)})!<br>Your access is currently managed through our partner portal.<br><br><a href="${safeTvUrl}" target="_blank" rel="noopener" style="display:inline-block;padding:8px 16px;border-radius:8px;background:linear-gradient(135deg,#0284c7,#0ea5e9);color:#fff;font-weight:700;text-decoration:none;">Open Tradevisor Portal →</a>`;
+            }
+            return;
+          }
+
           if (status === "approved" || data.role === "admin") {
             if (data.role === "admin") {
               isAdmin = true;
@@ -873,6 +928,19 @@
             const pMsg = document.getElementById("pending-msg");
             if (pMsg) {
               pMsg.innerHTML = `Welcome, <strong>${data.name || user.displayName}</strong> (${userEmail})!<br>Your request has been submitted to your AlphaEdge instructor.`;
+            }
+            const pfBox = document.getElementById("student-profile-form");
+            if (pfBox) {
+              const needsProfile = !data.mobile || !data.city;
+              pfBox.style.display = needsProfile ? "block" : "none";
+              if (needsProfile) {
+                const nEl = document.getElementById("pf-name");
+                const mEl = document.getElementById("pf-mobile");
+                const cEl = document.getElementById("pf-city");
+                if (nEl && !nEl.value) nEl.value = data.name || user.displayName || "";
+                if (mEl && !mEl.value) mEl.value = data.mobile || "";
+                if (cEl && !cEl.value) cEl.value = data.city || "";
+              }
             }
           }
         });
@@ -1162,11 +1230,13 @@
               <div class="student-info">
                 <img class="student-avatar" src="${s.photo || "./image/Glossy Blue Analytics Head Logo.png"}" alt="Avatar">
                 <div class="student-text">
-                  <div class="student-name">${escapeHtml(s.name || "Student")}</div>
+                  <div class="student-name">${escapeHtml(s.name || "Student")}${s.routedToBroker === "tradevisor" ? ' <span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(168,85,247,0.2);border:1px solid rgba(192,132,252,0.4);color:#e9d5ff;font-weight:700;">Master → Tradevisor</span>' : ""}</div>
                   <div class="student-email">${escapeHtml(s.email)}</div>
+                  ${s.mobile || s.city ? `<div style="font-size:11px;color:#93c5fd;margin-top:2px;">${s.mobile ? "📱 " + escapeHtml(s.mobile) : ""}${s.mobile && s.city ? " · " : ""}${s.city ? "📍 " + escapeHtml(s.city) : ""}</div>` : ""}
                 </div>
               </div>
               <div class="action-group" style="flex-wrap:wrap;gap:6px;">
+                <button type="button" class="btn-approve" style="background:${s.routedToBroker === "tradevisor" ? "rgba(168,85,247,0.25)" : "#1e293b"};border:1px solid ${s.routedToBroker === "tradevisor" ? "#c084fc" : "#475569"};padding:5px 8px;font-size:11px;" onclick="toggleStudentTradevisor('${s.id}', ${s.routedToBroker === "tradevisor" ? "false" : "true"})">${s.routedToBroker === "tradevisor" ? "↩ AlphaEdge" : "→ Tradevisor"}</button>
                 <input type="date" id="pending-exp-${idx}" title="Optional Access Expiry Date (leave blank for unlimited)" style="background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;" />
                 <button class="btn-approve" onclick="updateStudentStatus('${s.id}', 'approved', document.getElementById('pending-exp-${idx}')?.value || '')">✅ Approve</button>
                 <button class="btn-reject" onclick="updateStudentStatus('${s.id}', 'rejected')">❌ Reject</button>
@@ -1190,12 +1260,14 @@
               <div class="student-info">
                 <img class="student-avatar" src="${s.photo || "./image/Glossy Blue Analytics Head Logo.png"}" alt="Avatar">
                 <div class="student-text">
-                  <div class="student-name">${escapeHtml(s.name || "Student")}</div>
+                  <div class="student-name">${escapeHtml(s.name || "Student")}${s.routedToBroker === "tradevisor" ? ' <span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(168,85,247,0.2);border:1px solid rgba(192,132,252,0.4);color:#e9d5ff;font-weight:700;">Master → Tradevisor</span>' : ""}</div>
                   <div class="student-email">${escapeHtml(s.email)}</div>
+                  ${s.mobile || s.city ? `<div style="font-size:11px;color:#93c5fd;margin-top:2px;">${s.mobile ? "📱 " + escapeHtml(s.mobile) : ""}${s.mobile && s.city ? " · " : ""}${s.city ? "📍 " + escapeHtml(s.city) : ""}</div>` : ""}
                   <div style="margin-top:2px;">${renderExpiryBadge(s.expiresAt)}</div>
                 </div>
               </div>
               <div class="action-group" style="flex-wrap:wrap;gap:6px;">
+                <button type="button" class="btn-approve" style="background:${s.routedToBroker === "tradevisor" ? "rgba(168,85,247,0.25)" : "#1e293b"};border:1px solid ${s.routedToBroker === "tradevisor" ? "#c084fc" : "#475569"};padding:5px 8px;font-size:11px;" onclick="toggleStudentTradevisor('${s.id}', ${s.routedToBroker === "tradevisor" ? "false" : "true"})">${s.routedToBroker === "tradevisor" ? "↩ AlphaEdge" : "→ Tradevisor"}</button>
                 <input type="date" id="approved-exp-${idx}" value="${curVal}" title="Set access expiry date" style="background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;" />
                 <button class="btn-approve" style="padding:5px 8px;font-size:11px;" onclick="updateStudentExpiry('${s.id}', document.getElementById('approved-exp-${idx}')?.value || '')">📅 Set Date</button>
                 ${curVal ? `<button class="btn-approve" style="background:#1e293b;border:1px solid #475569;padding:5px 8px;font-size:11px;" onclick="updateStudentExpiry('${s.id}', '')" title="Remove expiry (Unlimited)">♾️</button>` : ""}
@@ -1225,6 +1297,30 @@
           curEmailCheck === MASTER_CHECK
         ) {
           brokerSec.style.display = "block";
+          const routeCard = document.getElementById("routing-toggle-card");
+          const routeBtn = document.getElementById("main-routing-toggle-btn");
+          const routeDesc = document.getElementById("routing-toggle-desc");
+          if (routeCard && routeBtn && routeDesc) {
+            routeCard.style.display = "block";
+            window.__masterRoutingOn = false;
+            db.collection("system_config").doc("routing").onSnapshot(
+              (doc) => {
+                const d = doc.exists ? doc.data() || {} : {};
+                const on = d.routeNewUsersToTradevisor === true;
+                window.__masterRoutingOn = on;
+                routeBtn.textContent = on ? "ON · Tradevisor" : "OFF · AlphaEdge";
+                routeBtn.style.background = on ? "linear-gradient(135deg,#7e22ce,#9333ea)" : "#1e293b";
+                routeBtn.style.borderColor = on ? "#c084fc" : "#475569";
+                routeBtn.style.color = on ? "#faf5ff" : "#cbd5e1";
+                routeDesc.textContent = on
+                  ? "ON: New signups route to Tradevisor (hidden from Tradevisor Admin; visible ONLY to Master Admin)."
+                  : "OFF: Normal mode — new signups stay on AlphaEdge.";
+              },
+              () => {
+                routeDesc.textContent = "Routing toggle unavailable (check Firestore rules for system_config/routing).";
+              }
+            );
+          }
           const brokerUnsubs = {};
           const brokerAdminUnsubs = {};
           const brokerData = {};
@@ -1296,8 +1392,9 @@
                         <div class="student-info">
                           <img class="student-avatar" src="${s.photo || "./image/Glossy Blue Analytics Head Logo.png"}" alt="Avatar">
                           <div class="student-text">
-                            <div class="student-name">${escapeHtml(s.name || "Student")}</div>
+                            <div class="student-name">${escapeHtml(s.name || "Student")}${s.source === "master_routed" || s.hiddenFromBroker ? ' <span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(168,85,247,0.2);border:1px solid rgba(192,132,252,0.4);color:#e9d5ff;font-weight:700;">Master Only</span>' : ""}</div>
                             <div class="student-email">${escapeHtml(s.email || s.id)} · <span style="color:${statusColor};font-weight:700;text-transform:uppercase;">${escapeHtml(status)}</span></div>
+                            ${s.mobile || s.city ? `<div style="font-size:11px;color:#93c5fd;margin-top:2px;">${s.mobile ? "📱 " + escapeHtml(s.mobile) : ""}${s.mobile && s.city ? " · " : ""}${s.city ? "📍 " + escapeHtml(s.city) : ""}</div>` : ""}
                           </div>
                         </div>
                         <div class="action-group" style="flex-wrap:wrap;gap:6px;">
@@ -1482,6 +1579,69 @@
             });
         } catch (err) {
           alert("Error updating expiry date: " + err.message);
+        }
+      };
+
+      // Save student profile details (Name, Mobile, City/Place)
+      window.saveStudentProfileDetails = async function () {
+        const msg = document.getElementById("pf-msg");
+        const name = (document.getElementById("pf-name")?.value || "").trim();
+        const mobile = (document.getElementById("pf-mobile")?.value || "").trim();
+        const city = (document.getElementById("pf-city")?.value || "").trim();
+        if (!name || !mobile || !city) {
+          if (msg) { msg.style.color = "#f87171"; msg.textContent = "Please fill Name, Mobile Number, and City/Place."; }
+          return;
+        }
+        if (!currentUser || !currentUser.email) return;
+        const em = currentUser.email.toLowerCase().trim();
+        try {
+          await db.collection("students").doc(em).set(
+            { name, mobile, city, profileCompleted: true },
+            { merge: true }
+          );
+          if (msg) { msg.style.color = "#34d399"; msg.textContent = "Details saved!"; }
+          const pfBox = document.getElementById("student-profile-form");
+          if (pfBox) pfBox.style.display = "none";
+        } catch (err) {
+          if (msg) { msg.style.color = "#f87171"; msg.textContent = "Could not save: " + err.message; }
+        }
+      };
+
+      // Master Admin Routing Toggle handlers (SEBI transition / hidden from broker admin)
+      window.toggleMasterTradevisorRouting = async function () {
+        const nextVal = !window.__masterRoutingOn;
+        try {
+          await db.collection("system_config").doc("routing").set(
+            {
+              routeNewUsersToTradevisor: nextVal,
+              tradevisorUrl: "https://mellifluous-zuccutto-24831a.netlify.app",
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        } catch (err) {
+          alert("Error updating routing toggle: " + err.message);
+        }
+      };
+
+      window.toggleStudentTradevisor = async function (email, sendToTradevisor) {
+        try {
+          const payload = sendToTradevisor
+            ? {
+                routedToBroker: "tradevisor",
+                source: "master_routed",
+                hiddenFromBroker: true,
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+              }
+            : {
+                routedToBroker: null,
+                source: "alphaedge",
+                hiddenFromBroker: false,
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+              };
+          await db.collection("students").doc(email).set(payload, { merge: true });
+        } catch (err) {
+          alert("Error toggling user routing: " + err.message);
         }
       };
 
