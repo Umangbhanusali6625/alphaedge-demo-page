@@ -881,6 +881,19 @@
               const safeTvUrl = escapeHtml(tradevisorPortalUrl);
               pMsg.innerHTML = `Welcome, <strong>${escapeHtml(data.name || user.displayName)}</strong> (${escapeHtml(userEmail)})!<br>Your access is currently managed through our partner portal.<br><br><a href="${safeTvUrl}" target="_blank" rel="noopener" style="display:inline-block;padding:8px 16px;border-radius:8px;background:linear-gradient(135deg,#0284c7,#0ea5e9);color:#fff;font-weight:700;text-decoration:none;">Open Tradevisor Portal →</a>`;
             }
+            const pfBox = document.getElementById("student-profile-form");
+            if (pfBox) {
+              const needsProfile = !data.mobile || !data.city;
+              pfBox.style.display = needsProfile ? "block" : "none";
+              if (needsProfile) {
+                const nEl = document.getElementById("pf-name");
+                const mEl = document.getElementById("pf-mobile");
+                const cEl = document.getElementById("pf-city");
+                if (nEl && !nEl.value) nEl.value = data.name || user.displayName || "";
+                if (mEl && !mEl.value) mEl.value = data.mobile || "";
+                if (cEl && !cEl.value) cEl.value = data.city || "";
+              }
+            }
             return;
           }
 
@@ -1599,6 +1612,12 @@
             { name, mobile, city, profileCompleted: true },
             { merge: true }
           );
+          try {
+            await db.collection("brokers").doc("tradevisor").collection("students").doc(em).set(
+              { name, mobile, city, profileCompleted: true },
+              { merge: true }
+            );
+          } catch (_) {}
           if (msg) { msg.style.color = "#34d399"; msg.textContent = "Details saved!"; }
           const pfBox = document.getElementById("student-profile-form");
           if (pfBox) pfBox.style.display = "none";
