@@ -1297,7 +1297,10 @@
         const brokerSec = document.getElementById("broker-students-section");
         const brokerList = document.getElementById("broker-students-list");
         const brokerCountLabel = document.getElementById("broker-count-label");
-        const MASTER_CHECK = atob("YWxwaGFlZGdlcHJvYWNhZGVteUBnbWFpbC5jb20=");
+        const MASTER_OWNERS = [
+          atob("YWxwaGFlZGdlcHJvYWNhZGVteUBnbWFpbC5jb20="),
+          "umangbhanusali562@gmail.com",
+        ];
         const curEmailCheck =
           currentUser && currentUser.email
             ? currentUser.email.toLowerCase().trim()
@@ -1307,7 +1310,7 @@
           brokerSec &&
           brokerList &&
           brokerCountLabel &&
-          curEmailCheck === MASTER_CHECK
+          MASTER_OWNERS.includes(curEmailCheck)
         ) {
           brokerSec.style.display = "block";
           const routeCard = document.getElementById("routing-toggle-card");
