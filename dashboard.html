@@ -695,7 +695,21 @@
         provider.setCustomParameters({ prompt: "select_account" });
 
         auth.signInWithPopup(provider).catch((err) => {
-          loginError.innerText = err.message;
+          const friendlyErrors = {
+            "auth/popup-closed-by-user":
+              "Sign-in cancelled. Please click Continue with Google and finish signing in.",
+            "auth/cancelled-popup-request":
+              "Sign-in cancelled. Please try again.",
+            "auth/popup-blocked":
+              "Popup blocked by your browser. Please allow popups and try again.",
+            "auth/network-request-failed":
+              "Network error. Please check your internet connection and try again.",
+            "auth/unauthorized-domain":
+              "This domain is not authorized for sign-in yet. Please contact support.",
+          };
+          loginError.innerText =
+            friendlyErrors[err && err.code] ||
+            "Could not sign in right now. Please try again.";
           loginError.style.display = "block";
         });
       });
