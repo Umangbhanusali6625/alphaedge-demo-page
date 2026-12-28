@@ -376,17 +376,6 @@
           <span id="user-name">Student</span>
         </div>
 
-        <!-- Sharekhan Daily OTP Login Button (Only shown to Admin) -->
-        <button
-          class="admin-badge-btn"
-          id="sharekhan-otp-btn"
-          title="Open official Sharekhan login page to enter daily OTP"
-          style="display: none; background: linear-gradient(135deg, #0f766e, #0d9488); border-color: #2dd4bf;"
-        >
-          <span id="sharekhan-otp-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; display: inline-block;"></span>
-          <span id="sharekhan-otp-label">🔑 Add OTP</span>
-        </button>
-
         <!-- Admin Manager Button (Only shown to client) -->
         <button class="admin-badge-btn" id="admin-mgr-btn">
           <span>🎓 Student Manager</span>
@@ -656,7 +645,6 @@
       const userAvatar = document.getElementById("user-avatar");
       const userName = document.getElementById("user-name");
       const adminMgrBtn = document.getElementById("admin-mgr-btn");
-      const sharekhanOtpBtn = document.getElementById("sharekhan-otp-btn");
       const adminCount = document.getElementById("admin-count");
       const logoutBtn = document.getElementById("logout-btn");
       const googleLoginBtn = document.getElementById("google-login-btn");
@@ -684,6 +672,8 @@
       let studentUnsub = null;
       let enginePollInterval = null;
       let iframeLoaded = false;
+      let iframeReady = false;
+      let iframeLoadStartedAt = 0;
       let offlineFailures = 0;
       let isAdmin = false;
       let currentEmail = "";
@@ -727,7 +717,6 @@
           showView("auth");
           userPill.style.display = "none";
           adminMgrBtn.style.display = "none";
-          if (sharekhanOtpBtn) sharekhanOtpBtn.style.display = "none";
           logoutBtn.style.display = "none";
           if (headerDot) headerDot.className = "live-dot";
           if (headerStatus) headerStatus.innerText = "APA + Momentum Dashboard";
@@ -790,12 +779,6 @@
         if (isAdmin) {
           // ADMIN FLOW: Unlocked by default + Show Manager Button
           adminMgrBtn.style.display = "inline-flex";
-          if (sharekhanOtpBtn) {
-            sharekhanOtpBtn.style.display = "inline-flex";
-            if (typeof window.__refreshSharekhanStatus === "function") {
-              window.__refreshSharekhanStatus();
-            }
-          }
           initAdminManager();
           unlockDashboard();
           return;
@@ -915,12 +898,6 @@
             if (data.role === "admin") {
               isAdmin = true;
               adminMgrBtn.style.display = "inline-flex";
-          if (sharekhanOtpBtn) {
-            sharekhanOtpBtn.style.display = "inline-flex";
-            if (typeof window.__refreshSharekhanStatus === "function") {
-              window.__refreshSharekhanStatus();
-            }
-          }
               initAdminManager();
             } else if (expMs !== null) {
               const msLeft = expMs - Date.now();
@@ -1011,6 +988,8 @@
           enginePollInterval = null;
         }
         iframeLoaded = false;
+        iframeReady = false;
+        iframeLoadStartedAt = 0;
         offlineFailures = 0;
         frame.style.display = "none";
         frame.src = "about:blank";
@@ -1044,15 +1023,24 @@
 
         if (isAlive) {
           offlineFailures = 0;
-          if (!iframeLoaded) {
+          if (
+            !iframeLoaded ||
+            (!iframeReady &&
+              iframeLoadStartedAt > 0 &&
+              Date.now() - iframeLoadStartedAt > 15000)
+          ) {
             iframeLoaded = true;
+            iframeReady = false;
+            iframeLoadStartedAt = Date.now();
             frame.src = targetUrl;
           }
           frame.style.display = "block";
           fallback.style.display = "none";
           if (headerDot) headerDot.className = "live-dot active";
           if (headerStatus)
-            headerStatus.innerText = "APA + Momentum Dashboard (LIVE)";
+            headerStatus.innerText = iframeReady
+              ? "APA + Momentum Dashboard (LIVE)"
+              : "APA + Momentum Dashboard (LOADING...)";
 
           try {
             if (frame && frame.contentWindow) {
@@ -1075,6 +1063,8 @@
           headerStatus.innerText = "APA + Momentum Dashboard (OFFLINE)";
         if (!iframeLoaded || offlineFailures >= 2) {
           iframeLoaded = false;
+          iframeReady = false;
+          iframeLoadStartedAt = 0;
           frame.style.display = "none";
           frame.src = "about:blank";
           fallback.style.display = "flex";
@@ -1108,6 +1098,11 @@
       }
 
       frame.addEventListener("load", () => {
+        if (frame.src && frame.src !== "about:blank") {
+          iframeReady = true;
+          if (headerStatus)
+            headerStatus.innerText = "APA + Momentum Dashboard (LIVE)";
+        }
         try {
           if (frame && frame.contentWindow) {
             frame.contentWindow.postMessage(
@@ -1680,60 +1675,6 @@
           alert("Error toggling user routing: " + err.message);
         }
       };
-
-      // Sharekhan Daily OTP Login Button (Admin only — opens official Sharekhan OTP page)
-      const SHAREKHAN_LIVE_BASE = "https://live.alphaedgeproacademy.com";
-      window.__refreshSharekhanStatus = async function () {
-        if (!sharekhanOtpBtn || sharekhanOtpBtn.style.display === "none") return;
-        const dot = document.getElementById("sharekhan-otp-dot");
-        const lbl = document.getElementById("sharekhan-otp-label");
-        try {
-          const r = await fetch(SHAREKHAN_LIVE_BASE + "/api/sharekhan/status", {
-            cache: "no-store",
-            mode: "cors",
-          });
-          if (!r.ok) throw new Error("HTTP " + r.status);
-          const d = await r.json();
-          if (d && d.connected) {
-            if (dot) dot.style.background = "#34d399";
-            if (lbl) lbl.textContent = "Sharekhan Live";
-            sharekhanOtpBtn.style.background = "linear-gradient(135deg, #065f46, #059669)";
-            sharekhanOtpBtn.style.borderColor = "#34d399";
-            sharekhanOtpBtn.title = "Sharekhan connected for " + (d.today || "today") + " (click to re-login / refresh OTP)";
-          } else {
-            if (dot) dot.style.background = "#f87171";
-            if (lbl) lbl.textContent = "🔑 Add OTP";
-            sharekhanOtpBtn.style.background = "linear-gradient(135deg, #b45309, #d97706)";
-            sharekhanOtpBtn.style.borderColor = "#fbbf24";
-            sharekhanOtpBtn.title = "Click to open Sharekhan official login page and enter today's OTP";
-          }
-        } catch (e) {
-          if (dot) dot.style.background = "#fbbf24";
-          if (lbl) lbl.textContent = "🔑 Add OTP";
-        }
-      };
-      if (sharekhanOtpBtn) {
-        sharekhanOtpBtn.addEventListener("click", () => {
-          const w = window.open(
-            SHAREKHAN_LIVE_BASE + "/api/sharekhan/login",
-            "sharekhan_otp_login",
-            "width=520,height=700,noopener=no"
-          );
-          if (!w) {
-            window.open(SHAREKHAN_LIVE_BASE + "/api/sharekhan/login", "_blank");
-          }
-        });
-      }
-      window.addEventListener("message", (ev) => {
-        if (ev && ev.data && ev.data.type === "sharekhan-login-ok") {
-          window.__refreshSharekhanStatus();
-        }
-      });
-      window.addEventListener("focus", () => {
-        if (typeof window.__refreshSharekhanStatus === "function") {
-          window.__refreshSharekhanStatus();
-        }
-      });
 
       // Modal Toggles
       adminMgrBtn.addEventListener("click", () => {
