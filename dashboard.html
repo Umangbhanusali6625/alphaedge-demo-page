@@ -1132,9 +1132,24 @@
           const rawRows = event.data.rows;
           if (isAdmin && Array.isArray(rawRows) && rawRows.length > 0) {
             try {
-              // Keep only valid U > 0 rows and drop empty extraTargets to stay well under Firestore 1 MB limit
-              const compactRows = rawRows
+              // Keep only valid unexpired index rows to stay well under Firestore's 1 MB document limit
+              const ALLOWED_INDICES = new Set([
+                "NIFTY",
+                "BANKNIFTY",
+                "FINNIFTY",
+                "MIDCPNIFTY",
+                "SENSEX",
+                "BANKEX",
+              ]);
+              const todayIso = new Date(Date.now() + 19800000)
+                .toISOString()
+                .slice(0, 10);
+              const cleanedAll = rawRows
                 .filter((r) => r && Number(r.U) > 0)
+                .filter((r) => {
+                  const exp = String(r.expiry || "").slice(0, 10);
+                  return !exp || !/^\d{4}-\d{2}-\d{2}$/.test(exp) || exp >= todayIso;
+                })
                 .map((r) => {
                   const copy = Object.assign({}, r);
                   delete copy.extraTargets;
@@ -1142,6 +1157,27 @@
                   delete copy.normExpiry;
                   return copy;
                 });
+              let compactRows = cleanedAll.filter((r) => {
+                const sym = String(r.symbol || r.Symbol || "")
+                  .toUpperCase()
+                  .replace(/\s+/g, "");
+                return (
+                  ALLOWED_INDICES.has(sym) ||
+                  sym === "NIFTY50" ||
+                  sym === "NIFTYBANK" ||
+                  sym === "BSESENSEX"
+                );
+              });
+              if (compactRows.length === 0) compactRows = cleanedAll;
+              while (
+                compactRows.length > 0 &&
+                JSON.stringify(compactRows).length > 800000
+              ) {
+                compactRows = compactRows.slice(
+                  0,
+                  Math.floor(compactRows.length * 0.7),
+                );
+              }
               await db
                 .collection("system_config")
                 .doc("latest_uop")
